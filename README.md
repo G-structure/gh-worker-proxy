@@ -60,3 +60,7 @@ Press `Ctrl-C` in the terminal running `local-start.sh`, or run:
 ```bash
 ./scripts/local-stop.sh
 ```
+
+## Documentation
+
+See [DOCS.md](DOCS.md) for detailed documentation covering the background and motivation, how the data flows end-to-end, design decisions and alternatives we evaluated, security model, and ideas for extending this beyond experimentation.
