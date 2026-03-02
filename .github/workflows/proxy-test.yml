@@ -1,0 +1,72 @@
+name: Proxy Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      tunnel_url:
+        description: "Cloudflared tunnel URL (https://xxx.trycloudflare.com)"
+        required: true
+        type: string
+      proxy_auth:
+        description: "Chisel auth (user:pass)"
+        required: true
+        type: string
+
+jobs:
+  proxy-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install chisel
+        run: |
+          curl -sL "https://github.com/jpillora/chisel/releases/download/v1.11.4/chisel_1.11.4_linux_amd64.gz" \
+            | gunzip > /usr/local/bin/chisel
+          chmod +x /usr/local/bin/chisel
+          chisel --version
+
+      - name: Start chisel client (SOCKS5 on :1080)
+        run: |
+          chisel client \
+            --auth "${{ inputs.proxy_auth }}" \
+            "${{ inputs.tunnel_url }}" \
+            socks &
+          # Wait for SOCKS proxy to be ready
+          for i in $(seq 1 15); do
+            if curl -s --connect-timeout 2 --socks5 127.0.0.1:1080 http://ifconfig.me &>/dev/null; then
+              echo "SOCKS proxy ready"
+              break
+            fi
+            echo "Waiting for SOCKS proxy... ($i)"
+            sleep 1
+          done
+
+      - name: Verify proxy works
+        run: |
+          echo "=== Direct IP (GitHub runner) ==="
+          DIRECT_IP=$(curl -s --max-time 10 http://ifconfig.me)
+          echo "  $DIRECT_IP"
+
+          echo ""
+          echo "=== Proxied IP (your machine) ==="
+          PROXIED_IP=$(curl -s --max-time 10 --socks5-hostname 127.0.0.1:1080 http://ifconfig.me)
+          echo "  $PROXIED_IP"
+
+          echo ""
+          if [ "$DIRECT_IP" != "$PROXIED_IP" ]; then
+            echo "SUCCESS: IPs differ — proxy is working!"
+          else
+            echo "WARNING: IPs match — proxy may not be routing correctly"
+            exit 1
+          fi
+
+      - name: Example proxied requests
+        env:
+          ALL_PROXY: socks5h://127.0.0.1:1080
+        run: |
+          echo "=== Proxied curl to httpbin ==="
+          curl -s --max-time 10 http://httpbin.org/ip | jq .
+
+          echo ""
+          echo "=== Proxied curl headers ==="
+          curl -s --max-time 10 http://httpbin.org/headers | jq .
